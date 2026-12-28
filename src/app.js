@@ -107,6 +107,26 @@ function toast(msg){text("toast",msg);$("toast").classList.remove("hide");clearT
 const audio=$("audio");audio.volume=.75;
 // Start the first saved track on entry; browsers may require a user gesture.
 let entryAudioPending=true,entryAttemptedSrc="",entryAudioBlocked=false,trackSubtitle="";
+const entryScreen=$("entry-screen"),entryButton=$("entry-action");
+let entryGateOpen=!entryScreen;
+function readyEntrance(){
+ if(entryGateOpen||!entryButton)return;
+ entryButton.disabled=false;text("entry-label","Click to enter");
+}
+function enterProfile(event){
+ if(entryGateOpen||!entryButton||entryButton.disabled)return;
+ entryGateOpen=true;
+ // play() must execute inside the visitor's actual click, before any async work.
+ startEntryAudio(true);
+ entryButton.disabled=true;entryButton.blur();
+ entryScreen.classList.add("entry-leaving");
+ entryScreen.setAttribute("aria-hidden","true");
+ document.body.classList.remove("entry-locked");
+ const site=document.querySelector(".site");site.inert=false;
+ if(event.detail===0){const title=$("name");title.tabIndex=-1;title.focus({preventScroll:true})}
+ setTimeout(()=>entryScreen.remove(),900);
+}
+if(entryButton){document.querySelector(".site").inert=true;entryButton.addEventListener("click",enterProfile)}
 function showTrackSubtitle(){
  text("track-sub",entryAudioBlocked&&entryAudioPending&&controlsEnabled?"Clique para iniciar a música":trackSubtitle);
 }
@@ -114,7 +134,7 @@ function finishEntryAudio(){
  entryAudioPending=false;entryAudioBlocked=false;showTrackSubtitle();
 }
 function startEntryAudio(gesture=false){
- if(!entryAudioPending||editor||!controlsEnabled||!current().playerVisible||document.hidden||!audio.paused)return;
+ if(!entryGateOpen||!entryAudioPending||editor||!controlsEnabled||!current().playerVisible||document.hidden||!audio.paused)return;
  const src=audio.getAttribute("src");
  if(!src||(!gesture&&entryAttemptedSrc===src))return;
  entryAttemptedSrc=src;
@@ -135,7 +155,7 @@ function startEntryAudio(gesture=false){
 // A real click/touch unlocks audio if autoplay is denied. Leave explicit
 // playback controls in charge so the first press does not immediately pause.
 document.addEventListener("click",event=>{
- if(event.isTrusted&&!event.target?.closest?.("#play,#prev,#next,#open-edit,#drawer,#overlay"))startEntryAudio(true);
+ if(event.isTrusted&&!event.target?.closest?.("#entry-screen,#play,#prev,#next,#open-edit,#drawer,#overlay"))startEntryAudio(true);
 },true);
 function current(){return editor&&draft?draft:saved}
 function ftime(n){if(!Number.isFinite(n)||n<0)return "0:00";return Math.floor(n/60)+":"+String(Math.floor(n%60)).padStart(2,"0")}
@@ -275,5 +295,10 @@ function tick(now){
  requestAnimationFrame(tick)
 }
 fetch("/art.json?v=3").then(r=>r.json()).then(d=>{art=d;framesCache.fly=parseFrames(d.fly);framesCache.meta=parseFrames(d.meta);framesCache.eye=parseFrames(d.eye);requestAnimationFrame(tick)}).catch(e=>console.warn("ASCII",e));
-apply(saved);refresh();setInterval(refresh,5000);
+apply(saved);
+// Load the shared playlist before enabling the entrance click. If the
+// connection is unavailable, still make the profile accessible after 10s.
+const entryTimeout=setTimeout(readyEntrance,10000);
+refresh().finally(()=>{clearTimeout(entryTimeout);readyEntrance()});
+setInterval(refresh,5000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){startEntryAudio();refresh()}});
