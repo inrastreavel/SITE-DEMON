@@ -327,7 +327,7 @@ $("save").onclick=()=>persistDraft(true);
 let art=null;const canvas=$("art"),ctx=canvas.getContext("2d");
 const mobileArt=matchMedia("(max-width: 600px), (pointer: coarse)");
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
-let lastIndex=-1,lastMode="",origin=performance.now(),lastDraw=-Infinity;
+let lastIndex=-1,lastMode="",origin=performance.now(),lastDraw=-Infinity,lastClock=-Infinity;
 function renderFrame(frame){
  if(!ctx||!frame)return;
  ctx.clearRect(0,0,canvas.width,canvas.height);ctx.font="bold 11px monospace";ctx.textBaseline="top";
@@ -394,27 +394,45 @@ function fallbackFrame(mode,t){
   ctx.fillText(char,x*dx,y*dy)
  }
 }
-function tick(now){
- if(entryGateOpen&&!document.hidden&&sceneVisible&&!$("stage").classList.contains("hide")&&ctx){
-  const which=sceneChoice==="auto"?(Math.floor((now-cycleStarted)/10000)%2?"eye":"butterfly"):sceneChoice;
-  const mode=which==="eye"?"eye":canvas.dataset.mode==="meta"?"meta":"fly";
-  const speed=(+canvas.dataset.speed||100)/100,fps=mobileArt.matches?10:mode==="meta"?10:15;
-  if(mode!==lastMode){origin=now;lastIndex=-1;lastMode=mode;$("stage").dataset.scene=which}
-  const frames=art?.[mode],time=(now-origin)/1000*speed;
-  if(frames?.length){
-   const idx=reducedMotion.matches?Math.min(frames.length-1,mode==="fly"?0:60):Math.floor(time*fps+(mode==="meta"?56:0))%frames.length;
-   // Decode only the current frame: keeping thousands of binary frames in
-   // RAM is especially expensive on mobile Safari and Android.
-   if(idx!==lastIndex){try{const frame=Uint8Array.from(atob(frames[idx]),x=>x.charCodeAt(0));renderFrame(frame);lastIndex=idx}catch(e){console.warn("ASCII frame",e);art=null;lastIndex=-1}}
-  }else {
-   const idx=reducedMotion.matches?0:Math.floor(time*fps);
-   if(idx!==lastIndex&&(now-lastDraw>=1000/fps-5||lastIndex<0)){fallbackFrame(mode,reducedMotion.matches?1.8:time);lastIndex=idx;lastDraw=now}
+function drawArt(now){
+ if(!entryGateOpen||document.hidden||!sceneVisible||$("stage").classList.contains("hide")||!ctx)return;
+ // The mobile interval and the browser repaint callback use the same clock.
+ // Never render an older frame if their callbacks arrive out of order.
+ now=Math.max(now,lastClock);lastClock=now;
+ const which=sceneChoice==="auto"?(Math.floor(Math.max(0,now-cycleStarted)/10000)%2?"eye":"butterfly"):sceneChoice;
+ const mode=which==="eye"?"eye":canvas.dataset.mode==="meta"?"meta":"fly";
+ const speed=(+canvas.dataset.speed||100)/100,sequenceFps=mode==="meta"?10:15;
+ const isMobile=mobileArt.matches;
+ // Keep the requested animated artwork moving on phones. The desktop
+ // continues to honor its existing operating-system motion preference.
+ const freeze=reducedMotion.matches&&!isMobile;
+ const renderFps=isMobile?12:sequenceFps;
+ if(mode!==lastMode){origin=now;lastIndex=-1;lastMode=mode;$("stage").dataset.scene=which}
+ const frames=art?.[mode],time=Math.max(0,(now-origin)/1000)*speed;
+ if(lastIndex>=0&&now-lastDraw<1000/renderFps-5)return;
+ // A single-frame response cannot animate on a phone: use the animated
+ // independent artwork instead of remaining stuck on the only image.
+ if(frames?.length&&(!isMobile||frames.length>1)){
+  const idx=freeze?Math.min(frames.length-1,mode==="fly"?0:60):Math.floor(time*sequenceFps+(mode==="meta"?56:0))%frames.length;
+  if(idx!==lastIndex){
+   try{const frame=Uint8Array.from(atob(frames[idx]),x=>x.charCodeAt(0));if(frame.length%5!==0)throw Error("Quadro inválido");renderFrame(frame);lastIndex=idx;lastDraw=now}
+   catch(e){console.warn("ASCII frame",e);art=null;lastIndex=-1;fallbackFrame(mode,freeze?1.8:time);lastDraw=now}
   }
+ }else{
+  const idx=freeze?0:Math.floor(time*renderFps);
+  if(idx!==lastIndex){fallbackFrame(mode,freeze?1.8:time);lastIndex=idx;lastDraw=now}
  }
- requestAnimationFrame(tick);
 }
+function tick(now){drawArt(now);requestAnimationFrame(tick)}
 requestAnimationFrame(tick);
-fetch("/art.json?v=mobile-20261229").then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json()}).then(d=>{
+// Some mobile browsers throttle or delay requestAnimationFrame, especially
+// after leaving the tab or in battery-saving modes. Use an interval as a
+// secondary animation clock; the shared draw limits prevent double work.
+setInterval(()=>{if(mobileArt.matches&&!document.hidden)drawArt(performance.now())},80);
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden){lastIndex=-1;lastDraw=-Infinity;drawArt(performance.now())}
+});
+fetch("/art.json?v=motion2-20261229").then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json()}).then(d=>{
  if(!Number.isInteger(d.cols)||d.cols<1||!["fly","meta","eye"].every(k=>Array.isArray(d[k])&&d[k].length&&typeof d[k][0]==="string"))throw Error("Arte indisponível");
  art=d;lastIndex=-1;
 }).catch(e=>console.warn("ASCII: usando animação reserva",e));
