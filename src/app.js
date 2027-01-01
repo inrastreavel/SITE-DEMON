@@ -24,9 +24,9 @@ const LINK_PRESETS=[
 ];
 const clone=v=>JSON.parse(JSON.stringify(v));
 const DEFAULT={name:"Souless",handle:"@souless",bio:"become who you are.",brand:"metamorphose()",footer:"metamorphose.",avatar:"",backgroundImage:"",backgroundMediaType:"image",artChoice:"auto",background:"#05070e",accent:"#77a9ff",textColor:"#f3f5fa",artMode:"fly",backgroundMode:"both",artOpacity:95,imageOpacity:80,cardOpacity:74,artSpeed:100,artVisible:true,cardVisible:true,playerVisible:true,links:[{id:"ig",name:"Instagram",url:"",icon:"",type:"instagram"},{id:"sp",name:"Spotify",url:"",icon:"",type:"spotify"},{id:"rb",name:"Roblox",url:"",icon:"",type:"roblox"},{id:"tt",name:"TikTok",url:"",icon:"",type:"tiktok"},...LINK_PRESETS.map(clone)],tracks:[]};
-let saved=clone(DEFAULT),draft=null,editor=false,tab="profile",password=readAdminPassword(),busy=0,token=0,version="",trackIndex=0,activeTrackId="",controlsEnabled=false;
-function readAdminPassword(){try{return sessionStorage.getItem("meta-admin")||""}catch{return ""}}
-function rememberAdminPassword(value){try{if(value)sessionStorage.setItem("meta-admin",value);else sessionStorage.removeItem("meta-admin")}catch{}}
+let saved=clone(DEFAULT),draft=null,editor=false,tab="profile",busy=0,token=0,version="",trackIndex=0,activeTrackId="",controlsEnabled=false;
+// Admin access is remembered in an HttpOnly server cookie, not a password in JS storage.
+try{sessionStorage.removeItem("meta-admin")}catch{}
 const uid=()=>globalThis.crypto?.randomUUID?.()||"link-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
 let adminAuthorized=false,adminIntent=new URLSearchParams(location.search).get("admin")==="1";
 function showAdminButton(allowed){
@@ -43,7 +43,7 @@ function prepareLinks(c){
 }
 
 let visitorChoice="default";try{visitorChoice=localStorage.getItem("meta-background-choice")||"default"}catch{}
-if(!["default","auto","butterfly","eye","custom"].includes(visitorChoice))visitorChoice="default";
+if(!["default","auto","butterfly","eye","world","custom"].includes(visitorChoice))visitorChoice="default";
 let sceneChoice="auto",cycleStarted=performance.now(),sceneVisible=true,previousBackgroundKey="";
 let autosaveTimer=null,saving=false,lastWritten="",saveError="";
 
@@ -61,8 +61,8 @@ function applyBackground(c){
  const showMedia=!!url&&mode!=="ascii";
  const showArt=mode!=="image"&&(override!=="default"||c.artVisible);
  const key=[choice,mode,showArt].join("|");
- if(key!==previousBackgroundKey){cycleStarted=performance.now();previousBackgroundKey=key;lastIndex=-1}
- sceneChoice=["auto","butterfly","eye"].includes(choice)?choice:"auto";sceneVisible=showArt;
+ if(key!==previousBackgroundKey){cycleStarted=performance.now();previousBackgroundKey=key;lastIndex=-1;updateScene(choice==="auto"?"world":choice)}
+ sceneChoice=["auto","butterfly","eye","world"].includes(choice)?choice:"auto";sceneVisible=showArt;
  const im=$("bg-image"),vid=$("bg-video");
  im.classList.toggle("hide",!showMedia||kind!=="image");
  const imageUrl=showMedia&&kind==="image"?url:"";
@@ -75,6 +75,9 @@ function applyBackground(c){
  }
  $("stage").classList.toggle("hide",!showArt);
  $("art").dataset.mode=c.artMode;$("art").dataset.speed=c.artSpeed;
+ const speed=Math.max(.25,(+c.artSpeed||100)/100);
+ $("world-art").style.setProperty("--world-float",(3.6/speed)+"s");
+ $("world-art").style.setProperty("--world-breathe",(6/speed)+"s");
  $("visitor-bg").value=visitorChoice;$("visitor-bg").disabled=!!(editor&&draft);
  $("visitor-custom").disabled=!url;
  if(visitorChoice==="custom"&&!url&&!editor){visitorChoice="default";try{localStorage.setItem("meta-background-choice","default")}catch{};applyBackground(c)}
@@ -118,7 +121,7 @@ function apply(c){
    image(a,l.icon,l.name,I[l.type]||I.link);wrap.append(a)
  });
  // Reconcile the current track without restarting when unrelated changes are saved.
- const list=c.tracks.filter(t=>validUrl(t.src));let idx=list.findIndex(t=>t.id===activeTrackId);if(idx<0)idx=Math.min(trackIndex,Math.max(list.length-1,0));trackIndex=idx;
+ const list=c.tracks.filter(t=>validUrl(t.src));let idx=entryAudioPending?0:list.findIndex(t=>t.id===activeTrackId);if(idx<0)idx=Math.min(trackIndex,Math.max(list.length-1,0));trackIndex=idx;
  loadTrack(list,trackIndex,false);
  startEntryAudio();
  if(editor&&draft===c)queueSave();
@@ -136,7 +139,7 @@ function readyEntrance(){
 }
 function enterProfile(event){
  if(entryGateOpen||!entryButton||entryButton.disabled)return;
- entryGateOpen=true;
+ entryGateOpen=true;cycleStarted=performance.now();lastIndex=-1;
  // play() must execute inside the visitor's actual click, before any async work.
  startEntryAudio(true);
  entryButton.disabled=true;entryButton.blur();
@@ -204,9 +207,9 @@ $("mute").onclick=()=>{audio.muted=!audio.muted;setIcon($("mute"),audio.muted?"m
 for(const [id,key] of [["share","share"],["close-edit","close"],["prev","prev"],["next","next"],["play","play"],["mute","volume"],["cover","music"]])setIcon($(id),key);
 $("open-edit").insertAdjacentHTML("afterbegin",I.gear);tintInput($("volume"));tintInput($("seek"));
 $("share").onclick=async()=>{try{await navigator.clipboard.writeText(location.origin);toast("Link do perfil copiado!")}catch{prompt("Copie o link do perfil",location.origin)}};
-async function api(path,opts={}){const headers=new Headers(opts.headers);if(password)headers.set("authorization","Bearer "+password);let r=await fetch(path,{...opts,headers,cache:"no-store"});if(!r.ok){let j=await r.json().catch(()=>({}));throw Error(j.error||"Não foi possível concluir (HTTP "+r.status+").")}return r.json()}
+async function api(path,opts={}){const headers=new Headers(opts.headers);headers.set("x-meta-client","1");let r=await fetch(path,{...opts,headers,cache:"no-store"});if(!r.ok){let j=await r.json().catch(()=>({}));throw Error(j.error||"Não foi possível concluir (HTTP "+r.status+").")}return r.json()}
 async function refresh(){if(editor)return;try{const d=await api("/api/profile");if(!editor&&d.version!==version){version=d.version;saved=profileFrom(d.profile);apply(saved)}}catch(e){console.warn(e)}}
-function openEditor(){if(!adminAuthorized&&!adminIntent)return;editor=true;token++;$("drawer").classList.remove("hide");$("overlay").classList.remove("hide");if(password)verify();else renderLogin()}
+function openEditor(){if(!adminAuthorized&&!adminIntent)return;editor=true;token++;$("drawer").classList.remove("hide");$("overlay").classList.remove("hide");$("drawer-body").replaceChildren(node("p","hint","Verificando acesso…"));verify()}
 async function closeEditor(){
  if(busy||saving){toast("Aguarde o envio ou salvamento terminar.");return}
  if(draft&&JSON.stringify(draft)!==lastWritten){
@@ -218,26 +221,28 @@ async function closeEditor(){
 $("open-edit").onclick=openEditor;$("close-edit").onclick=closeEditor;$("cancel").onclick=closeEditor;$("overlay").onclick=closeEditor;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&editor)closeEditor()});
 async function restoreAdminSession(){
- if(!password||adminIntent)return;
- try{await api("/api/admin");showAdminButton(true)}catch{password="";rememberAdminPassword("");showAdminButton(false)}
+ if(adminIntent)return;
+ try{await api("/api/admin");showAdminButton(true)}catch{showAdminButton(false)}
 }
 function renderLogin(error=""){
  $("editor-subtitle").textContent="Acesso do administrador";$("drawer-foot").classList.add("hide");let b=$("drawer-body");b.replaceChildren();b.append(node("p","login-note","Entre com a senha do administrador para acessar as configurações privadas."));
  let form=node("form");let fld=node("label","field");fld.append(node("span",null,"Senha"));let inpt=node("input");inpt.type="password";inpt.autocomplete="current-password";inpt.placeholder="Senha do administrador";inpt.required=true;fld.append(inpt);form.append(fld);
  if(error)form.append(node("p","error",error));let btn=node("button","primary","Entrar no editor");btn.type="submit";btn.style.width="100%";form.append(btn);b.append(form);
- form.onsubmit=async e=>{e.preventDefault();password=inpt.value;btn.disabled=true;await verify()};setTimeout(()=>inpt.focus(),50)
+ form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;await verify(inpt.value);inpt.value=""};setTimeout(()=>inpt.focus(),50)
 }
-async function verify(){
+async function verify(secret){
  let t=token;
  try{
-  await api("/api/admin");if(!editor||t!==token)return;
+  if(secret!==undefined)await api("/api/login",{method:"POST",headers:{authorization:"Bearer "+secret}});
+  else await api("/api/admin");
+  if(!editor||t!==token)return;
   const latest=await api("/api/profile");if(!editor||t!==token)return;
-  rememberAdminPassword(password);showAdminButton(true);cleanAdminUrl();
+  showAdminButton(true);cleanAdminUrl();
   version=latest.version;saved=profileFrom(latest.profile);draft=clone(saved);
   prepareLinks(draft);lastWritten=JSON.stringify(draft);saveError="";tab="profile";apply(draft);renderEditor();
  }catch(e){
   if(!editor||t!==token)return;
-  password="";rememberAdminPassword("");showAdminButton(false);renderLogin(e.message)
+  showAdminButton(false);renderLogin(secret===undefined?"":e.message)
  }
 }
 function setDraft(k,v){draft[k]=v;apply(draft)}
@@ -265,7 +270,7 @@ function renderEditor(){if(!draft)return;$("drawer-foot").classList.remove("hide
    b.append(heading("Fundo do site"),selectField("Tipo de fundo",draft.backgroundMode,[["both","Mídia personalizada e ASCII"],["ascii","Somente ASCII"],["image","Somente mídia personalizada"]],v=>setDraft("backgroundMode",v)),
    selectField("Formato da mídia",draft.backgroundMediaType,[["image","Foto ou GIF"],["video","Vídeo"]],v=>setDraft("backgroundMediaType",v)),
    assetPicker("Foto, GIF ou vídeo de fundo",draft.backgroundImage,(v,file,mime)=>{draft.backgroundImage=v;if(file){draft.backgroundMediaType=(mime||file.type).startsWith("video/")?"video":"image";if(v&&draft.backgroundMode==="ascii")draft.backgroundMode="both"}else if(/\.(mp4|webm|ogv)(?:[?#]|$)/i.test(v))draft.backgroundMediaType="video";apply(draft);if(file)renderEditor()},"image/*,video/mp4,video/webm,video/ogg"),
-   rangeField("Opacidade da mídia",draft.imageOpacity,0,100,v=>setDraft("imageOpacity",v)),heading("Arte ASCII"),checkbox("Exibir arte ASCII",draft.artVisible,v=>setDraft("artVisible",v)),selectField("Animação padrão",draft.artChoice,[["auto","Alternar borboleta e olho a cada 10s"],["butterfly","Só borboleta"],["eye","Só olho"]],v=>setDraft("artChoice",v)),selectField("Estilo da borboleta",draft.artMode,[["fly","Borboleta contínua"],["meta","Metamorfose"]],v=>setDraft("artMode",v)),rangeField("Intensidade da arte",draft.artOpacity,0,100,v=>setDraft("artOpacity",v)),rangeField("Velocidade",draft.artSpeed,25,200,v=>setDraft("artSpeed",v)),heading("Cores"));
+   rangeField("Opacidade da mídia",draft.imageOpacity,0,100,v=>setDraft("imageOpacity",v)),heading("Arte ASCII"),checkbox("Exibir arte ASCII",draft.artVisible,v=>setDraft("artVisible",v)),selectField("Animação padrão",draft.artChoice,[["auto","Alternar as três artes a cada 10s"],["world","Só Linux & Windows"],["butterfly","Só borboleta"],["eye","Só olho"]],v=>setDraft("artChoice",v)),selectField("Estilo da borboleta",draft.artMode,[["fly","Borboleta contínua"],["meta","Metamorfose"]],v=>setDraft("artMode",v)),rangeField("Intensidade da arte",draft.artOpacity,0,100,v=>setDraft("artOpacity",v)),rangeField("Velocidade",draft.artSpeed,25,200,v=>setDraft("artSpeed",v)),heading("Cores"));
    let sp=node("div","split");sp.append(f("Cor destaque","accent","color"),f("Cor do fundo","background","color"));b.append(sp,f("Cor dos textos","textColor","color"),rangeField("Opacidade do cartão",draft.cardOpacity,0,100,v=>setDraft("cardOpacity",v)));
  }else if(tab==="links"){
    b.append(heading("Ícones e redes sociais"),node("p","hint","Adicione quantos links quiser. Os visitantes verão apenas os ícones com links preenchidos. Use os campos Discord e Mapa do Roblox para cadastrar os novos botões."));
@@ -284,14 +289,15 @@ function renderEditor(){if(!draft)return;$("drawer-foot").classList.remove("hide
    selectField("Ícone padrão",l.type,Object.keys({instagram:1,spotify:1,roblox:1,tiktok:1,discord:1,youtube:1,link:1}).map(v=>[v,v[0].toUpperCase()+v.slice(1)]),v=>{l.type=v;apply(draft);image(ic,l.icon,l.name,I[v]||I.link)}),assetPicker("Ícone personalizado",l.icon,v=>{l.icon=v;apply(draft);image(ic,v,l.name,I[l.type]||I.link)}));b.append(entry)});
    b.append(addButton("Adicionar novo link",()=>{draft.links.push({id:uid(),name:"Novo link",url:"",icon:"",type:"link"});reRender();b.scrollTop=b.scrollHeight}));
  }else{
-   b.append(heading("Playlist"),checkbox("Exibir player no site",draft.playerVisible,v=>setDraft("playerVisible",v)),node("p","hint","Envie músicas do seu PC ou cole links diretos de áudio. As faixas são salvas online automaticamente e ficam disponíveis aos visitantes."));
-   draft.tracks.forEach((t,i)=>{let entry=node("div","entry"),top=node("div","entry-top");top.append(node("strong",null,t.title||"Nova faixa"));entryActions(top,draft.tracks,i);entry.append(top,field("Título",t.title,v=>{t.title=v;top.querySelector("strong").textContent=v;apply(draft)}),field("Artista",t.artist,v=>{t.artist=v;apply(draft)}),
+   b.append(heading("Playlist"),checkbox("Exibir player no site",draft.playerVisible,v=>setDraft("playerVisible",v)),node("p","hint","A faixa nº 1 toca primeiro ao entrar no site. Escolha a posição de cada música ou use as setas ↑ e ↓. A ordem é salva online para todos os visitantes."));
+   draft.tracks.forEach((t,i)=>{let entry=node("div","entry playlist-order"),top=node("div","entry-top");let pos=node("span","track-position",String(i+1).padStart(2,"0"));pos.setAttribute("aria-label","Posição "+(i+1));top.append(pos,node("strong",null,t.title||"Nova faixa"));entryActions(top,draft.tracks,i);entry.append(top,selectField("Ordem de reprodução",String(i),draft.tracks.map((_,index)=>[String(index),index===0?"1ª · Tocar primeiro":(index+1)+"ª música"]),v=>{reorderTrack(draft.tracks,i,+v);reRender()}),field("Título",t.title,v=>{t.title=v;top.querySelector("strong").textContent=v;apply(draft)}),field("Artista",t.artist,v=>{t.artist=v;apply(draft)}),
    assetPicker("Arquivo de áudio",t.src,(v,file)=>{t.src=v;if(file&&!t.title){t.title=file.name.replace(/\.[^.]+$/,"");top.querySelector("strong").textContent=t.title}apply(draft)},"audio/*"),assetPicker("Capa da música",t.cover,v=>{t.cover=v;apply(draft)}));b.append(entry)});
    b.append(addButton("Adicionar música",()=>{draft.tracks.push({id:uid(),title:"",artist:"",src:"",cover:""});reRender();b.scrollTop=b.scrollHeight}));
  }
- let out=node("button","secondary","Sair da administração");out.style.width="100%";out.style.marginTop="25px";out.onclick=async()=>{await closeEditor();if(!editor){password="";rememberAdminPassword("");showAdminButton(false);cleanAdminUrl()}};b.append(out);updateSaveStatus()
+ let out=node("button","secondary","Sair da administração");out.style.width="100%";out.style.marginTop="25px";out.onclick=async()=>{await closeEditor();if(!editor){try{await api("/api/logout",{method:"POST"});showAdminButton(false);cleanAdminUrl();toast("Você saiu da administração.")}catch(e){toast(e.message)}}};b.append(out);updateSaveStatus()
 }
 function addButton(name,fn){let b=node("button","add-button");b.innerHTML=I.plus;b.append(document.createTextNode(name));b.onclick=fn;return b}
+function reorderTrack(list,from,to){if(from===to||!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=list.length||to>=list.length)return;list.splice(to,0,list.splice(from,1)[0])}
 function entryActions(top,list,i){for(const [k,desc,fn,disabled] of [["up","Mover para cima",()=>{[list[i-1],list[i]]=[list[i],list[i-1]];reRender()},i===0],["down","Mover para baixo",()=>{[list[i+1],list[i]]=[list[i],list[i+1]];reRender()},i===list.length-1],["trash","Remover",()=>{list.splice(i,1);reRender()},false]]){let x=node("button");x.title=desc;x.setAttribute("aria-label",desc);x.innerHTML=I[k];x.disabled=disabled;x.onclick=fn;top.append(x)}}
 function draftError(){
  if(!draft)return "";
@@ -394,12 +400,16 @@ function fallbackFrame(mode,t){
   ctx.fillText(char,x*dx,y*dy)
  }
 }
+// The uploaded art is already rendered as colored ASCII, including its original proportions.
+const autoScenes=["world","butterfly","eye"];
+function updateScene(which){$("stage").dataset.scene=autoScenes.includes(which)?which:"world"}
 function drawArt(now){
  if(!entryGateOpen||document.hidden||!sceneVisible||$("stage").classList.contains("hide")||!ctx)return;
  // The mobile interval and the browser repaint callback use the same clock.
  // Never render an older frame if their callbacks arrive out of order.
  now=Math.max(now,lastClock);lastClock=now;
- const which=sceneChoice==="auto"?(Math.floor(Math.max(0,now-cycleStarted)/10000)%2?"eye":"butterfly"):sceneChoice;
+ const which=sceneChoice==="auto"?autoScenes[Math.floor(Math.max(0,now-cycleStarted)/10000)%autoScenes.length]:sceneChoice;
+ if(which==="world"){if(lastMode!=="world"){lastMode="world";lastIndex=-1}updateScene(which);return}
  const mode=which==="eye"?"eye":canvas.dataset.mode==="meta"?"meta":"fly";
  const speed=(+canvas.dataset.speed||100)/100,sequenceFps=mode==="meta"?10:15;
  const isMobile=mobileArt.matches;
@@ -407,7 +417,7 @@ function drawArt(now){
  // continues to honor its existing operating-system motion preference.
  const freeze=reducedMotion.matches&&!isMobile;
  const renderFps=isMobile?12:sequenceFps;
- if(mode!==lastMode){origin=now;lastIndex=-1;lastMode=mode;$("stage").dataset.scene=which}
+ if(mode!==lastMode){origin=now;lastIndex=-1;lastMode=mode}updateScene(which)
  const frames=art?.[mode],time=Math.max(0,(now-origin)/1000)*speed;
  if(lastIndex>=0&&now-lastDraw<1000/renderFps-5)return;
  // A single-frame response cannot animate on a phone: use the animated

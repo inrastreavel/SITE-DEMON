@@ -59,6 +59,22 @@ body.entry-locked{overflow:hidden}
 @media(max-height:480px){.entry-content{gap:15px}.entry-emblem{width:min(50vw,62vh,350px)}.entry-ascii{font-size:min(2.5vw,2.6vh,15px)}}
 @media(prefers-reduced-motion:reduce){.entry-screen *, .entry-screen::before,.entry-emblem::before,.entry-emblem::after{animation:none!important}.entry-particle{opacity:.28}.entry-screen{transition:none!important}}
 
+/* Arte enviada: duas metades se movem independentemente, sem cortar a composição. */
+#world-art{position:absolute;top:clamp(70px,10vh,100px);left:50%;width:min(94vw,1100px,calc(58vh * 2.396));aspect-ratio:2080/868;transform:translateX(-50%);display:grid;grid-template-columns:1fr 1fr;mix-blend-mode:screen}
+.world-half{min-width:0;overflow:hidden;animation:world-float var(--world-float,3.6s) ease-in-out infinite,world-breathe var(--world-breathe,6s) ease-in-out infinite}
+.world-half img{display:block;width:200%;max-width:none;height:auto;user-select:none}
+.world-half.windows{animation-delay:calc(var(--world-float,3.6s) / -2),calc(var(--world-breathe,6s) / -2)}
+.world-half.windows img{transform:translateX(-50%)}
+@keyframes world-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes world-breathe{0%,100%{filter:brightness(1)}50%{filter:brightness(1.16)}}
+#stage[data-scene="world"]{background:none;mix-blend-mode:screen}
+#stage[data-scene="world"] #art{display:none}
+#stage:not([data-scene="world"]) #world-art{display:none}
+.track-position{display:grid;place-items:center;flex:none;width:29px;height:29px;border:1px solid var(--line);border-radius:7px;color:var(--accent);font:600 12px ui-monospace,monospace;background:#182238}
+.playlist-order .field{margin-bottom:10px}
+.playlist-order .entry-top button{min-height:34px;min-width:30px}
+@media(max-width:600px){#world-art{width:98vw;top:clamp(90px,20vh,150px)}.world-half{animation-name:world-float,world-breathe}}
+@media(prefers-reduced-motion:reduce){.world-half{animation:none}}
 </style>
 </head>
 <body class="entry-locked">
@@ -92,11 +108,11 @@ body.entry-locked{overflow:hidden}
   </button>
 </div>
 
-<div id="bg-image"></div><video id="bg-video" muted playsinline loop preload="metadata" aria-hidden="true" class="hide"></video><div id="stage"><canvas id="art" width="960" height="754" role="img" aria-label="Arte ASCII animada"></canvas></div><div class="grain"></div><div class="shade"></div>
+<div id="bg-image"></div><video id="bg-video" muted playsinline loop preload="metadata" aria-hidden="true" class="hide"></video><div id="stage"><canvas id="art" width="960" height="754" role="img" aria-label="Arte ASCII animada"></canvas><div id="world-art" role="img" aria-label="Arte ASCII Linux e Windows em laranja e azul"><div class="world-half linux"><img src="/world.png" alt="" width="2080" height="868" draggable="false"></div><div class="world-half windows"><img src="/world.png" alt="" width="2080" height="868" draggable="false"></div></div></div><div class="grain"></div><div class="shade"></div>
 <div class="site">
   <header class="top">
     <div class="brand"><span class="brand-icon">✳</span><span id="brand">metamorphose()</span></div>
-    <div class="top-actions"><button class="ghost" id="share" aria-label="Copiar link do perfil" title="Copiar link"></button><button class="edit-btn hide" id="open-edit"> <span>Editar perfil</span></button></div>
+    <div class="top-actions"><button class="ghost" id="share" aria-label="Copiar link do perfil" title="Copiar link"></button><button class="edit-btn hide" id="open-edit"> <span>Editar site</span></button></div>
   </header>
   <main>
     <section class="profile" aria-label="Perfil">
@@ -132,7 +148,7 @@ body.entry-locked{overflow:hidden}
       <audio id="audio" preload="auto"></audio>
     </section>
   </main>
-  <footer class="footer"><label class="background-choice"><span>Fundo</span><select id="visitor-bg" aria-label="Escolher fundo"><option value="default">Padrão do perfil</option><option value="auto">Alternar 10s</option><option value="butterfly">Borboleta</option><option value="eye">Olho</option><option value="custom" id="visitor-custom">Personalizado</option></select></label><span class="live-label"><i class="live-mark"></i><span id="footer-text">metamorphose.</span></span></footer>
+  <footer class="footer"><label class="background-choice"><span>Fundo</span><select id="visitor-bg" aria-label="Escolher fundo"><option value="default">Padrão do perfil</option><option value="auto">Alternar 10s</option><option value="butterfly">Borboleta</option><option value="eye">Olho</option><option value="world">Linux &amp; Windows</option><option value="custom" id="visitor-custom">Personalizado</option></select></label><span class="live-label"><i class="live-mark"></i><span id="footer-text">metamorphose.</span></span></footer>
 </div>
 <div id="overlay" class="overlay hide"></div>
 <aside id="drawer" class="drawer hide" aria-modal="true" role="dialog" aria-labelledby="editor-title">
@@ -142,6 +158,6 @@ body.entry-locked{overflow:hidden}
 </aside>
 <div id="toast" class="toast hide" role="status"></div>
 <noscript><style>.entry-screen{display:none!important}body.entry-locked{overflow:auto}</style></noscript>
-<script src="/app.js?v=motion2-20261229" defer></script>
+<script src="/app.js?v=world-playlist-20270101" defer></script>
 </body>
 </html>

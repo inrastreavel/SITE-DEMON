@@ -23,19 +23,30 @@ async function stop(){
 }
 try{
  let base=await start();
- let r=await fetch(base+"/");assert.equal(r.status,200);const markup=await r.text();assert.match(markup,/Demônio em arte ASCII/);assert.match(markup,/Alternar 10s/);
+ let r=await fetch(base+"/");assert.equal(r.status,200);const markup=await r.text();assert.match(markup,/Demônio em arte ASCII/);assert.match(markup,/Alternar 10s/);assert.match(markup,/class="edit-btn hide" id="open-edit"/);assert.match(markup,/value="world"/);
+ r=await fetch(base+"/world.png");assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"image/png");assert.equal(new Uint8Array(await r.arrayBuffer())[0],137);
  r=await fetch(base+"/art.json");const art=await r.json();assert.equal(art.eye.length,150);assert.equal(art.fly.length,36);
  r=await fetch(base+"/api/profile",{method:"PUT",body:"{}"});assert.equal(r.status,401);
  const auth={authorization:"Bearer "+secret};
  r=await fetch(base+"/api/admin",{headers:auth});assert.equal(r.status,200);
+ r=await fetch(base+"/api/admin");assert.equal(r.status,401);
+ const client={"x-meta-client":"1"};
+ r=await fetch(base+"/api/login",{method:"POST",headers:{...client,authorization:"Bearer wrong-password"}});assert.equal(r.status,401);assert.equal(r.headers.get("set-cookie"),null);
+ r=await fetch(base+"/api/login",{method:"POST",headers:{...client,...auth}});assert.equal(r.status,200);
+ const ownerCookie=r.headers.get("set-cookie");assert.match(ownerCookie,/HttpOnly/);assert.match(ownerCookie,/SameSite=Strict/);const cookie=ownerCookie.split(";")[0];
+ r=await fetch(base+"/api/admin",{headers:{cookie}});assert.equal(r.status,200);
+ r=await fetch(base+"/api/profile",{method:"PUT",headers:{cookie},body:"{}"});assert.equal(r.status,401);
+ r=await fetch(base+"/api/admin",{headers:{cookie:cookie.slice(0,-1)+(cookie.endsWith("0")?"1":"0")}});assert.equal(r.status,401);
  const audio=new FormData();audio.append("file",new Blob(["dummy audio"],{type:"audio/mpeg"}),"test.mp3");
  r=await fetch(base+"/api/upload",{method:"POST",headers:auth,body:audio});assert.equal(r.status,200);const track=(await r.json()).url;
  const video=new FormData();video.append("file",new Blob(["dummy video"],{type:"video/mp4"}),"test.mp4");
  r=await fetch(base+"/api/upload",{method:"POST",headers:auth,body:video});assert.equal(r.status,200);const bg=(await r.json()).url;
- const config={name:"Teste persistente",artChoice:"eye",backgroundImage:bg,backgroundMediaType:"video",tracks:[{id:"track",title:"Teste",src:track}],links:[{id:"link",name:"Site",url:"https://example.com/"}]};
- r=await fetch(base+"/api/profile",{method:"PUT",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(config)});assert.equal(r.status,200);
+ const config={name:"Teste persistente",artChoice:"world",backgroundImage:bg,backgroundMediaType:"video",tracks:[{id:"second",title:"Segunda virando primeira",src:track},{id:"track",title:"Teste",src:track}],links:[{id:"link",name:"Site",url:"https://example.com/"}]};
+ r=await fetch(base+"/api/profile",{method:"PUT",headers:{cookie,...client,"content-type":"application/json"},body:JSON.stringify(config)});assert.equal(r.status,200);
  await stop();base=await start();
- r=await fetch(base+"/api/profile");const saved=await r.json();assert.equal(saved.profile.name,config.name);assert.equal(saved.profile.artChoice,"eye");assert.equal(saved.profile.backgroundImage,bg);assert.equal(saved.profile.tracks[0].src,track);assert.equal(saved.profile.links[0].url,"https://example.com/");
+ r=await fetch(base+"/api/profile");const saved=await r.json();assert.equal(saved.profile.name,config.name);assert.equal(saved.profile.artChoice,"world");assert.deepEqual(saved.profile.tracks.map(t=>t.id),["second","track"]);assert.equal(saved.profile.backgroundImage,bg);assert.equal(saved.profile.tracks[0].src,track);assert.equal(saved.profile.links[0].url,"https://example.com/");
+ r=await fetch(base+"/api/admin",{headers:{cookie}});assert.equal(r.status,200);
+ r=await fetch(base+"/api/logout",{method:"POST",headers:{cookie,...client}});assert.equal(r.status,200);assert.match(r.headers.get("set-cookie"),/Max-Age=0/);
  r=await fetch(base+track,{headers:{range:"bytes=0-4"}});assert.equal(r.status,206);assert.equal(await r.text(),"dummy");
  r=await fetch(base+bg,{method:"HEAD"});assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"video/mp4");
  console.log("Servidor independente: senha, arquivos, dados após reiniciar e mídia com range verificados.");

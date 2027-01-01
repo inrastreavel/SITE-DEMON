@@ -14,15 +14,45 @@ function clean(p){
  const tracks=Array.isArray(p.tracks)?p.tracks.slice(0,100).map(t=>({id:safeText(t.id,64)||crypto.randomUUID(),title:safeText(t.title,100),artist:safeText(t.artist,100),src:safeUrl(t.src),cover:safeUrl(t.cover)})):[];
  if(tracks.some(t=>!t.src))throw Error("Cada música precisa de um arquivo ou link direto de áudio.");
  return {name:safeText(p.name,80),handle:safeText(p.handle,80),bio:safeText(p.bio,500),brand:safeText(p.brand,100),footer:safeText(p.footer,100),
- avatar:safeUrl(p.avatar),backgroundImage:safeUrl(p.backgroundImage),backgroundMediaType:p.backgroundMediaType==="video"?"video":"image",artChoice:["auto","butterfly","eye"].includes(p.artChoice)?p.artChoice:"auto",background:cleanColor(p.background,"#05070e"),accent:cleanColor(p.accent,"#77a9ff"),textColor:cleanColor(p.textColor,"#f3f5fa"),
+ avatar:safeUrl(p.avatar),backgroundImage:safeUrl(p.backgroundImage),backgroundMediaType:p.backgroundMediaType==="video"?"video":"image",artChoice:["auto","butterfly","eye","world"].includes(p.artChoice)?p.artChoice:"auto",background:cleanColor(p.background,"#05070e"),accent:cleanColor(p.accent,"#77a9ff"),textColor:cleanColor(p.textColor,"#f3f5fa"),
  artMode:p.artMode==="meta"?"meta":"fly",backgroundMode:["both","ascii","image"].includes(p.backgroundMode)?p.backgroundMode:"both",artOpacity:number(p.artOpacity,95,0,100),imageOpacity:number(p.imageOpacity,80,0,100),cardOpacity:number(p.cardOpacity,74,0,100),artSpeed:number(p.artSpeed,100,25,200),
  artVisible:flag(p.artVisible),cardVisible:flag(p.cardVisible),playerVisible:flag(p.playerVisible),links,tracks};
 }
-async function authenticated(request,env){
+const SESSION_COOKIE="meta_owner";
+const SESSION_SECONDS=7*24*60*60;
+const bytes=new TextEncoder();
+function equalBytes(x,y){if(x.length!==y.length)return false;let d=0;for(let i=0;i<x.length;i++)d|=x[i]^y[i];return d===0}
+async function passwordMatches(request,env){
  const a=request.headers.get("authorization")||"";if(!env.ADMIN_PASSWORD||!a.startsWith("Bearer ")||a.length>500)return false;
- const text=new TextEncoder();
- const [left,right]=await Promise.all([crypto.subtle.digest("SHA-256",text.encode(a.slice(7))),crypto.subtle.digest("SHA-256",text.encode(env.ADMIN_PASSWORD))]);
- const x=new Uint8Array(left),y=new Uint8Array(right);let d=0;for(let i=0;i<x.length;i++)d|=x[i]^y[i];return d===0
+ const [left,right]=await Promise.all([crypto.subtle.digest("SHA-256",bytes.encode(a.slice(7))),crypto.subtle.digest("SHA-256",bytes.encode(env.ADMIN_PASSWORD))]);
+ return equalBytes(new Uint8Array(left),new Uint8Array(right))
+}
+async function signature(value,env){
+ const key=await crypto.subtle.importKey("raw",bytes.encode(env.ADMIN_PASSWORD),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const hash=await crypto.subtle.sign("HMAC",key,bytes.encode("metamorphose-owner-v1:"+value));
+ return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")
+}
+async function sessionToken(env){
+ const payload=Math.floor(Date.now()/1000+SESSION_SECONDS)+"."+crypto.randomUUID();
+ return payload+"."+await signature(payload,env)
+}
+function cookieValue(request){
+ const cookie=request.headers.get("cookie")||"";
+ return cookie.split(";").map(v=>v.trim()).find(v=>v.startsWith(SESSION_COOKIE+"="))?.slice(SESSION_COOKIE.length+1)||""
+}
+async function authenticated(request,env){
+ if(!env.ADMIN_PASSWORD)return false;
+ if(await passwordMatches(request,env))return true; // Backwards-compatible authenticated API access.
+ // Cookie-based edits require a same-origin custom header; cross-origin forms cannot set it.
+ if(!["GET","HEAD"].includes(request.method)&&request.headers.get("x-meta-client")!=="1")return false;
+ const match=/^(\d{10})\.([a-f0-9-]{36})\.([a-f0-9]{64})$/i.exec(cookieValue(request));
+ if(!match||Number(match[1])<=Date.now()/1000)return false;
+ const expected=await signature(match[1]+"."+match[2],env);
+ return equalBytes(bytes.encode(expected),bytes.encode(match[3]))
+}
+function ownerCookie(request,value,maxAge){
+ const secure=new URL(request.url).protocol==="https:"||(request.headers.get("x-forwarded-proto")||"").split(",")[0].trim()==="https";
+ return SESSION_COOKIE+"="+value+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+maxAge+(secure?"; Secure":"")
 }
 const allowedImg=new Set(["image/png","image/jpeg","image/gif","image/webp","image/avif","image/x-icon","image/vnd.microsoft.icon"]);
 const allowedAudio=new Set(["audio/mpeg","audio/mp3","audio/wav","audio/x-wav","audio/wave","audio/ogg","audio/opus","audio/aac","audio/mp4","audio/x-m4a","audio/webm","audio/flac","audio/x-flac"]);
@@ -47,9 +77,18 @@ export default {async fetch(request,env){
  if(path==="/"&&method==="GET"){let r=fileResponse(HTML,"text/html; charset=utf-8","no-cache");r.headers.set("content-security-policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; media-src 'self' https: http:; connect-src 'self'; frame-ancestors *; base-uri 'none'; form-action 'self'; object-src 'none'");return r}
  if(path==="/app.js"&&method==="GET")return fileResponse(APP,"application/javascript; charset=utf-8","no-cache");
  if(path==="/art.json"&&method==="GET")return fileResponse(ART,"application/json; charset=utf-8");
+ if(path==="/world.png"&&method==="GET")return fileResponse(Uint8Array.from(atob(WORLD),c=>c.charCodeAt(0)),"image/png");
  if(path==="/favicon.ico")return new Response(null,{status:204});
  if(!env.BUCKET)return err("O armazenamento do perfil está indisponível.",503);
  if(path==="/api/profile"&&method==="GET"){let item=await env.BUCKET.get("profile.json");return reply(item?await item.json():{profile:{},version:"initial"})}
+ if(path==="/api/login"&&method==="POST"){
+  if(request.headers.get("x-meta-client")!=="1"||!await passwordMatches(request,env))return err("Senha incorreta.",401);
+  const r=reply({ok:true});r.headers.set("set-cookie",ownerCookie(request,await sessionToken(env),SESSION_SECONDS));return r
+ }
+ if(path==="/api/logout"&&method==="POST"){
+  if(request.headers.get("x-meta-client")!=="1")return err("Acesso negado.",403);
+  const r=reply({ok:true});r.headers.set("set-cookie",ownerCookie(request,"",0));return r
+ }
  if(path==="/api/admin"&&method==="GET")return await authenticated(request,env)?reply({ok:true}):err("Senha incorreta.",401);
  if(path==="/api/profile"&&method==="PUT"){
  if(!await authenticated(request,env))return err("Acesso negado.",401);
